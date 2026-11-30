@@ -1,6 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
-import { healthApi } from '../api/endpoints';
+import { catalogoApi, healthApi } from '../api/endpoints';
 import type { Health } from '../api/types';
 import { useAuth } from '../auth/AuthContext';
 import { useCarrinho } from '../carrinho/CarrinhoContext';
@@ -16,9 +16,39 @@ export function Layout() {
   const buscaNaUrl = new URLSearchParams(location.search).get('busca') ?? '';
   const [busca, setBusca] = useState(buscaNaUrl);
   useEffect(() => setBusca(buscaNaUrl), [buscaNaUrl, location.pathname]);
+  const [sugestoes, setSugestoes] = useState<{ id: string; titulo: string; autores: string[] }[]>([]); //lista de livros sugeridas
+  const [aberto, setAberto] = useState(false); //se lista visível
+
+  // Autocomplete: espera 300 ms após a última tecla e busca até 5 livros.
+  useEffect(() => {
+    const termo = busca.trim();
+    if (termo.length < 2) {
+      setSugestoes([]);
+      return;
+    }
+
+    let cancelado = false;
+    const espera = setTimeout(async () => {
+      try {
+        const resposta = await catalogoApi.livros({ busca: termo, pagina: 1, porPagina: 5 });
+        if (!cancelado) {
+          setSugestoes(resposta.itens);
+          setAberto(true);
+        }
+      } catch {
+        /* ignora erro de rede */
+      }
+    }, 300);
+
+    return () => {
+      cancelado = true;
+      clearTimeout(espera);
+    };
+  }, [busca]);
 
   function pesquisar(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    setAberto(false);
     const base = location.pathname === '/' ? new URLSearchParams(location.search) : new URLSearchParams();
     navigate({ pathname: '/', search: mudarFiltro(base, 'busca', busca).toString() });
   }
@@ -37,7 +67,26 @@ export function Layout() {
           <form className="busca" role="search" onSubmit={pesquisar}>
             <label className="sr-only" htmlFor="busca-livros">Buscar por título ou autor</label>
             <Icone nome="busca" />
-            <input id="busca-livros" type="search" placeholder="Busque por título ou autor" value={busca} onChange={(event) => setBusca(event.target.value)} />
+            <input
+              id="busca-livros"
+              type="search"
+              placeholder="Busque por título ou autor"
+              value={busca}
+              onChange={(event) => setBusca(event.target.value)}
+              onFocus={() => setAberto(true)}
+              onBlur={() => setAberto(false)}
+              autoComplete="off"
+            />
+            {aberto && sugestoes.length > 0 && (
+              <ul className="sugestoes" role="listbox">
+                {sugestoes.map((s) => (
+                  <li key={s.id} role="option" aria-selected={false} onMouseDown={() => navigate(`/livros/${s.id}`)}>
+                    <strong>{s.titulo}</strong>
+                    <span>{s.autores.join(', ')}</span>
+                  </li>
+                ))}
+              </ul>
+            )}
             <button type="submit" aria-label="Buscar livros">Buscar</button>
           </form>
           <div className="sessao">
