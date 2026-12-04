@@ -11,6 +11,7 @@ const livroSchema = new Schema(
     subtitulo: String,
     autores: { type: [String], default: [] },
     categorias: { type: [String], default: [], index: true },
+    categoriasOriginais: { type: [String], default: [] },
     descricao: String,
     editora: String,
     dataPublicacao: String,
