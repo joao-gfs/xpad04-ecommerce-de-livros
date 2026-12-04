@@ -11,18 +11,20 @@ import { prisma } from '../db/postgres';
 import { conectarMongo, mongoose } from '../db/mongo';
 import { LivroModel } from '../modules/catalogo/livro.model';
 
-const CATEGORIAS = [
-  'fiction',
-  'history',
-  'science',
-  'business',
-  'poetry',
-  'biography',
-  'computers',
-  'cooking',
-  'children',
-  'religion',
-] as const;
+const CATEGORIAS = {
+  fiction: 'Ficção',
+  history: 'História',
+  science: 'Ciências',
+  business: 'Negócios',
+  poetry: 'Poesia',
+  biography: 'Biografias',
+  computers: 'Computação',
+  cooking: 'Culinária',
+  children: 'Infantil',
+  religion: 'Religião',
+} as const;
+
+type AssuntoConsulta = keyof typeof CATEGORIAS;
 
 const PADRAO_POR_CATEGORIA = 40;
 const MAX_POR_CATEGORIA = 40;
@@ -58,6 +60,7 @@ interface LivroParaIngestao {
   subtitulo?: string;
   autores: string[];
   categorias: string[];
+  categoriasOriginais: string[];
   descricao?: string;
   editora?: string;
   dataPublicacao?: string;
@@ -101,15 +104,13 @@ function precoSintetico(paginas: number | undefined, dataPublicacao: string | un
   return Math.round(preco * 100) / 100;
 }
 
-function mapearLivro(item: GoogleBook, categoriaConsulta: string): LivroParaIngestao | null {
+function mapearLivro(item: GoogleBook, assunto: AssuntoConsulta): LivroParaIngestao | null {
   const info = item.volumeInfo;
   const id = item.id?.trim();
   const titulo = limparTexto(info?.title);
   if (!id || !titulo) return null;
 
-  const categorias = [...new Set([...(info?.categories ?? []), categoriaConsulta])]
-    .map((categoria) => categoria.trim())
-    .filter(Boolean);
+  const categoriasOriginais = [...new Set((info?.categories ?? []).map((c) => c.trim()).filter(Boolean))];
   const isbn = info?.industryIdentifiers?.find((identificador) => identificador.type === 'ISBN_13')
     ?.identifier ?? info?.industryIdentifiers?.find((identificador) => identificador.type === 'ISBN_10')?.identifier;
   const capa = info?.imageLinks?.thumbnail ?? info?.imageLinks?.smallThumbnail;
@@ -120,7 +121,8 @@ function mapearLivro(item: GoogleBook, categoriaConsulta: string): LivroParaInge
     titulo,
     subtitulo: limparTexto(info?.subtitle),
     autores: (info?.authors ?? []).map((autor) => autor.trim()).filter(Boolean),
-    categorias,
+    categorias: [CATEGORIAS[assunto]],
+    categoriasOriginais,
     descricao: limparTexto(info?.description),
     editora: limparTexto(info?.publisher),
     dataPublicacao: info?.publishedDate,
@@ -134,7 +136,7 @@ function mapearLivro(item: GoogleBook, categoriaConsulta: string): LivroParaInge
 }
 
 async function buscarCategoria(
-  categoria: string,
+  categoria: AssuntoConsulta,
   limite: number,
   livrosPorId: Map<string, LivroParaIngestao>,
 ): Promise<{ resultados: number; adicionados: number }> {
@@ -169,7 +171,9 @@ async function buscarCategoria(
 
       const existente = livrosPorId.get(livro._id);
       if (existente) {
+        // O mesmo livro em dois assuntos fica nas duas categorias da loja.
         existente.categorias = [...new Set([...existente.categorias, ...livro.categorias])];
+        existente.categoriasOriginais = [...new Set([...existente.categoriasOriginais, ...livro.categoriasOriginais])];
       } else if (adicionados < limite) {
         livrosPorId.set(livro._id, livro);
         adicionados++;
@@ -198,7 +202,7 @@ async function main() {
   const limite = lerLimite();
   const livrosPorId = new Map<string, LivroParaIngestao>();
 
-  for (const categoria of CATEGORIAS) {
+  for (const categoria of Object.keys(CATEGORIAS) as AssuntoConsulta[]) {
     const { resultados, adicionados } = await buscarCategoria(categoria, limite, livrosPorId);
     console.log(`${categoria}: ${adicionados} livros únicos selecionados (${resultados} resultados analisados)`);
   }

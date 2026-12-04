@@ -8,6 +8,8 @@
     "start": "tsx src/server.ts",
     "typecheck": "tsc --noEmit",
     "ingest": "tsx src/scripts/ingest-google-books.ts",
+    "seed": "tsx src/scripts/seed.ts",
+    "seed:exportar": "tsx src/scripts/seed-exportar.ts",
     "prisma:migrate": "prisma migrate dev",
     "prisma:studio": "prisma studio --port 5555 --browser none"
   },

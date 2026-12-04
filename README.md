@@ -27,7 +27,20 @@ docker compose up --build
 O código é montado dentro dos containers, então salvar um arquivo recarrega a API e o front sozinhos.
 Na primeira subida o container da API aplica as migrations do Postgres automaticamente.
 
-### Carregar o catálogo (Google Books)
+### Carregar o catálogo (seed local, sem rede)
+
+O repositório traz um snapshot de 400 livros vindos da Google Books em `backend/seed/livros.json`, com o estoque inicial. É o jeito mais rápido de popular os bancos e não depende de chave nem de cota:
+
+```bash
+docker compose exec api npm run seed                     # catálogo no MongoDB + estoque no Postgres
+docker compose exec api npm run seed -- --resetar-estoque # volta o estoque aos valores do arquivo
+```
+
+Sem `--resetar-estoque`, o seed só cria estoque para livros novos e não desfaz vendas já feitas.
+
+Para atualizar o snapshot depois de uma ingestão nova: `docker compose exec api npm run seed:exportar` e commite `backend/seed/livros.json`.
+
+### Carregar o catálogo direto da API (Google Books)
 
 A API da Google Books **precisa de chave**: sem ela a cota é compartilhada com o mundo todo e vive esgotada.
 
@@ -124,6 +137,7 @@ Para erro de negócio, lance `new HttpError(status, 'mensagem')` de qualquer cam
 ### Convenções entre os bancos
 
 - **`livroId` é o volumeId da Google Books** e é o mesmo nos três bancos: `_id` do documento no MongoDB, chave primária de `estoque` no Postgres e campo do hash do carrinho no Redis. Não crie outro id para livro.
+- **Categorias:** `categorias` tem só as 10 categorias da loja, em português (Ficção, História…), definidas pelo assunto pesquisado na ingestão (mapa `CATEGORIAS` em `ingest-google-books.ts`). As categorias que a Google Books devolve, em texto livre, ficam em `categoriasOriginais` e não aparecem na navegação.
 - **Carrinho no Redis:** um hash por usuário, `carrinho:{usuarioId}` → `{ livroId: quantidade }`, com TTL de 7 dias renovado a cada escrita.
 - **`item_pedido.preco_unitario` congela o preço** no momento da compra. Mudança de preço no catálogo não altera pedidos antigos. O título não é copiado: a API busca no MongoDB ao montar a resposta.
 - **`item_pedido.livro_id` não tem FK**: o livro vive no MongoDB, não é tabela do Postgres.
